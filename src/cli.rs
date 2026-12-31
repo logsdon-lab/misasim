@@ -9,6 +9,8 @@ use crate::sequence::SequenceType;
 const DEFAULT_NUMBER: usize = 1;
 const DEFAULT_LENGTH: usize = 5000;
 const DEFAULT_FALSE_DUPE_MAX: usize = 2;
+pub const DEFAULT_COLLAPSE_PAF_MIN_MAPQ: u8 = 60;
+pub const DEFAULT_COLLAPSE_PAF_MIN_ALN_LEN: usize = 10_000;
 
 #[derive(Parser)]
 pub struct Cli {
@@ -43,6 +45,16 @@ pub struct Cli {
     /// ex. "^.*?_(?<hap>.*?)$" with group by haplotype.
     #[arg(short, long, global = true)]
     pub group_by: Option<String>,
+
+    /// PAF file of haplotype to haplotype assembly alignment. For [`Misassembly::Collapse`].
+    /// * Requires extended cigar string (`--eqx` with `minimap2`)
+    ///
+    /// To generate:
+    /// ```bash
+    /// minimap2 -c --eqx -x asm5 ${hap_1_fa} ${hap_2_fa} > ${paf}
+    /// ```
+    #[arg(short, long, global = true)]
+    pub paf: Option<PathBuf>,
 }
 
 #[derive(Debug, PartialEq, Eq, Subcommand)]
@@ -54,6 +66,17 @@ pub enum Misassembly {
         number: usize,
 
         /// Max length of misjoin.
+        #[arg(short, long, default_value_t = DEFAULT_LENGTH)]
+        length: usize,
+    },
+
+    /// Simulate a collapse in a haplotype resolved assembly
+    /// * Approach is similar to [HMM-Flagger](https://pmc.ncbi.nlm.nih.gov/articles/PMC12991106/)'s Falsifier script
+    Collapse {
+        /// Number of collapse to simulate.
+        #[arg(short, long, default_value_t = DEFAULT_NUMBER)]
+        number: usize,
+        /// Max length of sequence to collapse.
         #[arg(short, long, default_value_t = DEFAULT_LENGTH)]
         length: usize,
     },
@@ -169,6 +192,7 @@ impl TryFrom<JsonValue> for Misassembly {
             "gap" => Misassembly::Gap { number, length },
             "break" => Misassembly::Break { number },
             "inversion" => Misassembly::Inversion { number, length },
+            "collapse" => Misassembly::Collapse { number, length },
             _ => {
                 bail!("Invalid mtype {mtype}")
             }

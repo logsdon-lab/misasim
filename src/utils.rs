@@ -229,6 +229,7 @@ pub fn calculate_new_coords(seqs: &[SequenceSegment]) -> Vec<Interval<usize, ()>
             SequenceType::Good
             | SequenceType::Gap
             | SequenceType::Break
+            | SequenceType::Collapse
             | SequenceType::Inversion => {
                 adj_coords.push(Interval {
                     start: new_start,

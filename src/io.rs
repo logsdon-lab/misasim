@@ -1,4 +1,4 @@
-use eyre::Context;
+use eyre::{bail, Context};
 use itertools::Itertools;
 use noodles::{
     bgzf::{self, IndexedReader},
@@ -134,6 +134,80 @@ impl Fasta {
     }
 }
 
+#[derive(Debug)]
+#[allow(clippy::upper_case_acronyms)]
+pub struct PAF {
+    pub qname: String,
+    pub qlen: usize,
+    pub qst: usize,
+    pub qend: usize,
+    pub strand: String,
+    pub tname: String,
+    pub tlen: usize,
+    pub tst: usize,
+    pub tend: usize,
+    pub matches: usize,
+    pub aln_len: usize,
+    pub mapq: u8,
+    pub cigar: String,
+}
+
+pub fn read_paf(
+    infile: &Path,
+    min_mapq: u8,
+    min_aln_len: usize,
+) -> eyre::Result<HashMap<String, Vec<PAF>>> {
+    let mut records: HashMap<String, Vec<PAF>> = HashMap::new();
+    let reader = BufReader::new(File::open(infile)?);
+    for line in reader.lines() {
+        let line = line?;
+        let elems = line.split('\t').collect_vec();
+        let [qname, qlen, qst, qend, strand, tname, tlen, tst, tend, matches, aln_len, mapq] =
+            elems[0..12]
+        else {
+            bail!("Invalid PAF record: {line}")
+        };
+        // Skip records based on MAPQ
+        // Ensures proper index (23) for cigar as non-zero.
+        let mapq: u8 = mapq.parse()?;
+        if mapq < min_mapq {
+            continue;
+        }
+
+        let Some(cg) = elems.get(23) else {
+            continue;
+        };
+
+        let aln_len = aln_len.parse()?;
+        if aln_len < min_aln_len {
+            continue;
+        }
+
+        let paf = PAF {
+            qname: qname.to_string(),
+            qlen: qlen.parse()?,
+            qst: qst.parse()?,
+            qend: qend.parse()?,
+            strand: strand.to_string(),
+            tname: tname.to_string(),
+            tlen: tlen.parse()?,
+            tst: tst.parse()?,
+            tend: tend.parse()?,
+            matches: matches.parse()?,
+            aln_len,
+            mapq,
+            cigar: cg.to_string(),
+        };
+        if let Some(trecs) = records.get_mut(tname) {
+            trecs.push(paf);
+        } else {
+            records.insert(tname.to_owned(), vec![paf]);
+        }
+    }
+
+    Ok(records)
+}
+
 pub fn get_regions(
     mut reader_bed: Option<BufReader<File>>,
 ) -> Option<HashMap<String, Lapper<usize, ()>>> {
@@ -238,6 +312,7 @@ mod test {
     use std::{
         fs::File,
         io::{BufRead, BufReader, BufWriter, Write},
+        path::Path,
     };
 
     use itertools::Itertools;
@@ -249,7 +324,7 @@ mod test {
 
     use crate::{
         cli::Misassembly,
-        io::{write_misassembly_bed, write_new_fasta},
+        io::{read_paf, write_misassembly_bed, write_new_fasta},
         misassembly::create_all_sequences,
         sequence::SequenceSegment,
     };
@@ -270,10 +345,19 @@ mod test {
                     val: (),
                 }]),
                 Some(12),
+                None,
                 true,
             )
             .unwrap(),
         )
+    }
+
+    #[test]
+    fn test_read_paf() {
+        let infile = Path::new("test/data/HG002_chr10_cens.paf");
+        let res = read_paf(infile, 2.try_into().unwrap(), 10_000).unwrap();
+        assert_eq!(res.len(), 1);
+        assert_eq!(res.values().map(|rec| rec.len()).sum::<usize>(), 77);
     }
 
     #[test]

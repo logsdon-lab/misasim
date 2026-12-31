@@ -12,6 +12,7 @@ use simple_logger::SimpleLogger;
 
 mod breaks;
 mod cli;
+mod collapse;
 mod false_dupe;
 mod inversion;
 mod io;
@@ -21,7 +22,8 @@ mod sequence;
 mod utils;
 
 use crate::{
-    io::{write_misassembly_bed, write_new_fasta},
+    cli::{DEFAULT_COLLAPSE_PAF_MIN_ALN_LEN, DEFAULT_COLLAPSE_PAF_MIN_MAPQ},
+    io::{read_paf, write_misassembly_bed, write_new_fasta},
     misassembly::create_all_sequences,
 };
 
@@ -50,6 +52,17 @@ fn generate_misassemblies(cli: cli::Cli) -> eyre::Result<()> {
     let mut writer_fa = fasta::Writer::new(output_fa);
 
     let seed = cli.seed;
+    let paf = cli
+        .paf
+        .map(|paf| {
+            read_paf(
+                paf.as_ref(),
+                DEFAULT_COLLAPSE_PAF_MIN_MAPQ,
+                DEFAULT_COLLAPSE_PAF_MIN_ALN_LEN,
+            )
+        })
+        .transpose()?;
+
     let randomize_length = cli.randomize_length;
     if let Some(seed) = seed {
         log::info!("Random seed: {seed:?}");
@@ -128,8 +141,14 @@ fn generate_misassemblies(cli: cli::Cli) -> eyre::Result<()> {
 
             let seq = std::str::from_utf8(record.sequence().as_ref())?;
 
-            let seq_segments =
-                create_all_sequences(&command, seq, record_regions, seed, randomize_length)?;
+            let seq_segments = create_all_sequences(
+                &command,
+                seq,
+                record_regions,
+                seed,
+                paf.as_ref().and_then(|paf| paf.get(record_name)),
+                randomize_length,
+            )?;
 
             write_new_fasta(record_name, seq, &seq_segments, &mut writer_fa)?;
 

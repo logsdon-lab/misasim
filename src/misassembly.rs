@@ -7,8 +7,10 @@ use rust_lapper::{Interval, Lapper};
 use crate::{
     breaks::create_breaks,
     cli::Misassembly,
+    collapse::create_collapse,
     false_dupe::create_false_dupe,
     inversion::create_inversion,
+    io::PAF,
     misjoin::create_deletion,
     sequence::SequenceSegment,
     utils::{generate_random_seq_ranges, subtract_intervals, subtract_misassembled_sequences},
@@ -21,6 +23,7 @@ impl Misassembly {
         seq: &str,
         regions: &Lapper<usize, T>,
         seed: Option<u64>,
+        paf: Option<&Vec<PAF>>,
         randomize_length: bool,
     ) -> eyre::Result<Vec<SequenceSegment>>
     where
@@ -62,6 +65,31 @@ impl Misassembly {
                     randomize_length,
                 )?,
             ),
+            Misassembly::Collapse { number, length } => {
+                // Records for this target sequence
+                let Some(paf) = paf else {
+                    bail!("PAF required for collapses.")
+                };
+                let tregions = Lapper::new(
+                    paf.iter()
+                        .map(|rec| Interval {
+                            start: rec.tst,
+                            stop: rec.tend,
+                            val: (),
+                        })
+                        .collect(),
+                );
+                // We cannot use regions as we don't have any mapping information
+                let regions = generate_random_seq_ranges(
+                    seq.len(),
+                    &tregions,
+                    *length,
+                    *number,
+                    seed,
+                    randomize_length,
+                )?;
+                create_collapse(seq, regions)
+            }
             Misassembly::FalseDuplication {
                 number,
                 length,
@@ -98,6 +126,7 @@ pub fn create_all_sequences(
     seq: &str,
     record_regions: &Lapper<usize, ()>,
     seed: Option<u64>,
+    paf: Option<&Vec<PAF>>,
     randomize_length: bool,
 ) -> eyre::Result<Vec<SequenceSegment>> {
     let mut all_sequences = vec![];
@@ -115,10 +144,14 @@ pub fn create_all_sequences(
             let seed = seed.map(|seed| seed + i as u64);
 
             let misassembly: Misassembly = json_misassembly.try_into()?;
+            if matches!(misassembly, Misassembly::Collapse { .. }) {
+                bail!("Cannot use collapse with multiple types.")
+            }
             let misassembly_seqs = misassembly.generate_split_sequences(
                 seq,
                 &original_record_regions,
                 seed,
+                paf,
                 randomize_length,
             )?;
             all_sequences.extend(misassembly_seqs.iter().cloned());
@@ -141,14 +174,14 @@ pub fn create_all_sequences(
         }
     } else {
         let mut seqs =
-            command.generate_split_sequences(seq, record_regions, seed, randomize_length)?;
+            command.generate_split_sequences(seq, record_regions, seed, paf, randomize_length)?;
         all_sequences.append(&mut seqs);
     }
 
     let good_sequence_itvs = subtract_misassembled_sequences(seq, all_sequences.iter());
     all_sequences.extend(good_sequence_itvs);
 
-    all_sequences.sort_by(|a, b| a.itv.start.cmp(&b.itv.start));
+    all_sequences.sort_by_key(|a| a.itv.start);
 
     Ok(all_sequences)
 }
@@ -179,6 +212,7 @@ mod test {
                 val: (),
             }]),
             Some(12),
+            None,
             true,
         )
         .unwrap();
@@ -226,6 +260,7 @@ mod test {
                 val: (),
             }]),
             Some(12),
+            None,
             true,
         )
         .unwrap();
@@ -292,6 +327,7 @@ mod test {
                 val: (),
             }]),
             Some(12),
+            None,
             true,
         )
         .unwrap();
@@ -350,6 +386,7 @@ mod test {
                 val: (),
             }]),
             Some(12),
+            None,
             true,
         )
         .unwrap();
