@@ -12,7 +12,7 @@ use rust_lapper::{Interval, Lapper};
 
 use crate::{
     cli::{DEFAULT_COLLAPSE_PAF_MIN_ALN_LEN, DEFAULT_COLLAPSE_PAF_MIN_MAPQ},
-    io::{read_paf, PAF},
+    io::{PAF, read_paf},
     sequence::SequenceSegment,
 };
 

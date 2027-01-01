@@ -157,7 +157,7 @@ impl TryFrom<JsonValue> for Misassembly {
         let values: HashMap<&str, &JsonValue> = value.entries().collect();
 
         let Some(mtype) = values.get("mtype").and_then(|v| v.as_str()) else {
-            bail!("Misassembly type not provided for {values:?}")
+            bail!("Misassembly type not provided for {values:?}");
         };
 
         let number = values
@@ -184,7 +184,7 @@ impl TryFrom<JsonValue> for Misassembly {
             "inversion" => Misassembly::Inversion { number, length },
             "collapse" => Misassembly::Collapse { number, length },
             _ => {
-                bail!("Invalid mtype {mtype}")
+                bail!("Invalid mtype {mtype}");
             }
         })
     }

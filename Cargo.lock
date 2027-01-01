@@ -508,6 +508,7 @@ dependencies = [
  "noodles",
  "rammap-core",
  "rand",
+ "rayon",
  "regex",
  "rust-lapper",
  "simple_logger",

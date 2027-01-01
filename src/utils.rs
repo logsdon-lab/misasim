@@ -1,6 +1,6 @@
 use eyre::bail;
 use itertools::Itertools;
-use rand::{rngs::StdRng, seq::IteratorRandom, SeedableRng};
+use rand::{SeedableRng, rngs::StdRng, seq::IteratorRandom};
 use rust_lapper::{Interval, Lapper};
 use std::{fmt::Debug, ops::Range};
 
@@ -39,7 +39,9 @@ where
     while remaining_segments > 0 {
         // Exit if reach stop iteration.
         if num_iterations > STOP_ITERATION_CHECK {
-            log::warn!("Reached {num_iterations} iterations. Desired length or number of regions is too large for provided regions.");
+            log::warn!(
+                "Reached {num_iterations} iterations. Desired length or number of regions is too large for provided regions."
+            );
             return Ok(Box::new(std::iter::empty()));
         }
 
@@ -62,7 +64,7 @@ where
         // Choose a random ending position.
         let (region_start, region_stop) = if randomize_length {
             let Some(region_start) = (start..stop).choose(&mut rng) else {
-                bail!("Invalid pos: {pos:?}")
+                bail!("Invalid pos: {pos:?}");
             };
             let region_stop = (region_start + 1..region_start + length + 1)
                 .choose(&mut rng)
@@ -76,7 +78,7 @@ where
                 .checked_sub(length)
                 .and_then(|stop| (start..stop).choose(&mut rng))
             else {
-                bail!("Invalid pos: {pos:?}")
+                bail!("Invalid pos: {pos:?}");
             };
             (region_start, region_start + length)
         };
@@ -84,7 +86,9 @@ where
         // Ensure no overlaps.
         // Keep iterating until a valid position found.
         if positions.find(region_start, region_stop).count() != 0 {
-            log::debug!("Cannot find valid position for ({region_start},{region_stop}) on iteration {num_iterations}.");
+            log::debug!(
+                "Cannot find valid position for ({region_start},{region_stop}) on iteration {num_iterations}."
+            );
             num_iterations += 1;
             continue;
         }

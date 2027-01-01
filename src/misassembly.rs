@@ -70,7 +70,7 @@ impl Misassembly {
             Misassembly::Collapse { number, length } => {
                 // Records for this target sequence
                 let Some(paf) = paf else {
-                    bail!("PAF required for collapses.")
+                    bail!("PAF required for collapses.");
                 };
                 let range_regions = Lapper::new(
                     paf.iter()
@@ -118,7 +118,9 @@ impl Misassembly {
                 false,
             )?),
             // TODO: Haplotype switch.
-            _ => bail!("Invalid option. {self:?}"),
+            _ => {
+                bail!("Invalid option. {self:?}");
+            }
         })
     }
 }
@@ -138,7 +140,7 @@ pub fn create_all_sequences(
 
         let json_str = read_to_string(path)?;
         let JsonValue::Array(json_misassemblies) = json::parse(&json_str)? else {
-            bail!("First JSON value must be an array. ({json_str})")
+            bail!("First JSON value must be an array. ({json_str})");
         };
 
         for (i, json_misassembly) in json_misassemblies.into_iter().enumerate() {
@@ -147,7 +149,7 @@ pub fn create_all_sequences(
 
             let misassembly: Misassembly = json_misassembly.try_into()?;
             if matches!(misassembly, Misassembly::Collapse { .. }) {
-                bail!("Cannot use collapse with multiple types.")
+                bail!("Cannot use collapse with multiple types.");
             }
             let misassembly_seqs = misassembly.generate_split_sequences(
                 seq,
@@ -199,8 +201,8 @@ mod test {
         sequence::{SequenceSegment, SequenceType},
     };
     use noodles::fasta::{
-        record::{Definition, Sequence},
         Record,
+        record::{Definition, Sequence},
     };
     use rust_lapper::{Interval, Lapper};
     use std::{path::PathBuf, str::FromStr};

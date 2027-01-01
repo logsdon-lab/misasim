@@ -1,6 +1,6 @@
 use std::ops::Range;
 
-use rand::{rngs::StdRng, seq::IteratorRandom, SeedableRng};
+use rand::{SeedableRng, rngs::StdRng, seq::IteratorRandom};
 use rust_lapper::Interval;
 
 use crate::sequence::{SequenceSegment, SequenceType};

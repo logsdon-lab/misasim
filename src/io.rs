@@ -1,18 +1,17 @@
-use eyre::{bail, Context};
+use eyre::{Context, bail};
 use itertools::Itertools;
 use noodles::{
     bgzf::{self, IndexedReader},
     fasta::{
-        self,
-        record::{definition::Definition, Sequence},
-        Record, Writer,
+        self, Record, Writer,
+        record::{Sequence, definition::Definition},
     },
 };
 use rust_lapper::{Interval, Lapper};
 use std::{
     collections::HashMap,
     fs::File,
-    io::{stdout, BufRead, BufReader, BufWriter, Write},
+    io::{BufRead, BufReader, BufWriter, Write, stdout},
     path::{Path, PathBuf},
     str::FromStr,
 };
@@ -169,10 +168,23 @@ impl FromStr for PAF {
 
     fn from_str(line: &str) -> Result<Self, Self::Err> {
         let elems = line.split('\t').collect_vec();
-        let [qname, qlen, qst, qend, strand, tname, tlen, tst, tend, matches, aln_len, mapq, cg] =
-            elems[0..13]
+        let [
+            qname,
+            qlen,
+            qst,
+            qend,
+            strand,
+            tname,
+            tlen,
+            tst,
+            tend,
+            matches,
+            aln_len,
+            mapq,
+            cg,
+        ] = elems[0..13]
         else {
-            bail!("Invalid PAF-like record: {line}")
+            bail!("Invalid PAF-like record: {line}");
         };
         let mapq: i32 = mapq.parse()?;
         let aln_len = aln_len.parse()?;
@@ -305,8 +317,8 @@ mod test {
 
     use itertools::Itertools;
     use noodles::fasta::{
-        record::{Definition, Sequence},
         Reader, Record, Writer,
+        record::{Definition, Sequence},
     };
     use rust_lapper::{Interval, Lapper};
 
