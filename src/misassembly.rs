@@ -90,7 +90,7 @@ impl Misassembly {
                     seed,
                     randomize_length,
                 )?;
-                create_collapse(fa, regions, range_regions)?
+                create_collapse(regions, range_regions)?
             }
             Misassembly::FalseDuplication {
                 number,

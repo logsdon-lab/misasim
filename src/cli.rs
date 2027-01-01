@@ -61,7 +61,6 @@ pub enum Misassembly {
     },
 
     /// Simulate a collapse in a haplotype resolved assembly
-    /// * Approach is similar to [HMM-Flagger](https://pmc.ncbi.nlm.nih.gov/articles/PMC12991106/)'s Falsifier script
     Collapse {
         /// Number of collapse to simulate.
         #[arg(short, long, default_value_t = DEFAULT_NUMBER)]

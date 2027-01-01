@@ -3,3 +3,9 @@
 .pixi/*
 !.pixi/config.toml
 .misasim
+
+/*.fa*
+/*.gz
+/*.bam*
+/*.bed
+/plots

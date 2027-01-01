@@ -33,16 +33,23 @@ where
     let mut remaining_segments = number;
     let mut positions: Lapper<usize, Range<usize>> = Lapper::new(vec![]);
 
-    const STOP_ITERATION_CHECK: usize = 1000;
+    const STOP_ITERATION_CHECK: usize = 500_000;
     let mut num_iterations = 0;
     // Keep going until required number of segments generated
     while remaining_segments > 0 {
         // Exit if reach stop iteration.
         if num_iterations > STOP_ITERATION_CHECK {
             log::warn!(
-                "Reached {num_iterations} iterations. Desired length or number of regions is too large for provided regions."
+                "Reached {num_iterations} iterations. Desired length or number of regions is too large for provided regions. Generate {} intervals.",
+                positions.len()
             );
-            return Ok(Box::new(std::iter::empty()));
+            return Ok(Box::new(positions.into_iter().map(
+                |itv: Interval<usize, Range<usize>>| Interval {
+                    start: itv.val.start,
+                    stop: itv.val.end,
+                    val: itv.start..itv.stop,
+                },
+            )));
         }
 
         // Choose a starting position within the provided region set. ex. bed file.
@@ -78,7 +85,7 @@ where
                 .checked_sub(length)
                 .and_then(|stop| (start..stop).choose(&mut rng))
             else {
-                bail!("Invalid pos: {pos:?}");
+                continue;
             };
             (region_start, region_start + length)
         };
