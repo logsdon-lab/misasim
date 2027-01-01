@@ -182,6 +182,3 @@ Options:
 ]
 ```
 > `test/data/multiple.json`
-
-> [!NOTE]
-> Collapses are not supported currently with `misasim multiple`.

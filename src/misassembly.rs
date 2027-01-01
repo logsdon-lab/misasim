@@ -72,6 +72,9 @@ impl Misassembly {
                 let Some(paf) = paf else {
                     bail!("PAF required for collapses.");
                 };
+                // Intersect this with the input regions, keeping only regions HERE that are in input regions.
+                // * This allows us to use multiple types.
+                // We cannot just use regions as we don't have any mapping information
                 let range_regions = Lapper::new(
                     paf.iter()
                         .map(|rec| Interval {
@@ -79,9 +82,10 @@ impl Misassembly {
                             stop: rec.tend,
                             val: rec,
                         })
+                        .filter(|itv| regions.find(itv.start, itv.stop).count() != 0)
                         .collect(),
                 );
-                // We cannot use regions as we don't have any mapping information
+
                 let regions = generate_random_seq_ranges(
                     seq.len(),
                     &range_regions,
@@ -148,9 +152,6 @@ pub fn create_all_sequences(
             let seed = seed.map(|seed| seed + i as u64);
 
             let misassembly: Misassembly = json_misassembly.try_into()?;
-            if matches!(misassembly, Misassembly::Collapse { .. }) {
-                bail!("Cannot use collapse with multiple types.");
-            }
             let misassembly_seqs = misassembly.generate_split_sequences(
                 seq,
                 &original_record_regions,
