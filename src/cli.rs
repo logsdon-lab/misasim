@@ -9,7 +9,7 @@ use crate::sequence::SequenceType;
 const DEFAULT_NUMBER: usize = 1;
 const DEFAULT_LENGTH: usize = 5000;
 const DEFAULT_FALSE_DUPE_MAX: usize = 2;
-pub const DEFAULT_COLLAPSE_PAF_MIN_MAPQ: u8 = 60;
+pub const DEFAULT_COLLAPSE_PAF_MIN_MAPQ: i32 = 60;
 pub const DEFAULT_COLLAPSE_PAF_MIN_ALN_LEN: usize = 10_000;
 
 #[derive(Parser)]
@@ -45,16 +45,6 @@ pub struct Cli {
     /// ex. "^.*?_(?<hap>.*?)$" with group by haplotype.
     #[arg(short, long, global = true)]
     pub group_by: Option<String>,
-
-    /// PAF file of haplotype to haplotype assembly alignment. For [`Misassembly::Collapse`].
-    /// * Requires extended cigar string (`--eqx` with `minimap2`)
-    ///
-    /// To generate:
-    /// ```bash
-    /// minimap2 -c --eqx -x asm5 ${hap_1_fa} ${hap_2_fa} > ${paf}
-    /// ```
-    #[arg(short, long, global = true)]
-    pub paf: Option<PathBuf>,
 }
 
 #[derive(Debug, PartialEq, Eq, Subcommand)]

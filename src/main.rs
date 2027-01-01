@@ -1,4 +1,4 @@
-use std::{fs::File, io::BufReader};
+use std::{fs::File, io::BufReader, path::PathBuf, str::FromStr};
 
 use clap::Parser;
 use eyre::bail;
@@ -22,8 +22,9 @@ mod sequence;
 mod utils;
 
 use crate::{
-    cli::{DEFAULT_COLLAPSE_PAF_MIN_ALN_LEN, DEFAULT_COLLAPSE_PAF_MIN_MAPQ},
-    io::{read_paf, write_misassembly_bed, write_new_fasta},
+    cli::Misassembly,
+    collapse::align_seq,
+    io::{write_misassembly_bed, write_new_fasta},
     misassembly::create_all_sequences,
 };
 
@@ -38,6 +39,11 @@ fn generate_misassemblies(cli: cli::Cli) -> eyre::Result<()> {
     let Some(infile) = cli.infile else {
         bail!("No input fasta provided.")
     };
+    let outdir_alignments = PathBuf::from_str(".misasim/alignments")?;
+    let is_collapse = matches!(command, Misassembly::Collapse { .. });
+    if is_collapse && !outdir_alignments.exists() {
+        std::fs::create_dir_all(&outdir_alignments)?;
+    }
     let mut reader_fa = Fasta::new(infile)?;
 
     // https://rust-cli.github.io/book/in-depth/machine-communication.html
@@ -52,17 +58,6 @@ fn generate_misassemblies(cli: cli::Cli) -> eyre::Result<()> {
     let mut writer_fa = fasta::Writer::new(output_fa);
 
     let seed = cli.seed;
-    let paf = cli
-        .paf
-        .map(|paf| {
-            read_paf(
-                paf.as_ref(),
-                DEFAULT_COLLAPSE_PAF_MIN_MAPQ,
-                DEFAULT_COLLAPSE_PAF_MIN_ALN_LEN,
-            )
-        })
-        .transpose()?;
-
     let randomize_length = cli.randomize_length;
     if let Some(seed) = seed {
         log::info!("Random seed: {seed:?}");
@@ -107,10 +102,11 @@ fn generate_misassemblies(cli: cli::Cli) -> eyre::Result<()> {
 
     let mut rng = seed.map_or(StdRng::from_entropy(), StdRng::seed_from_u64);
     for (grp, grps) in &groups {
-        if cli.group_by.is_some() {
-            log::info!("Grouping by: {grp:?}")
-        }
         let grps = grps.collect_vec();
+        if cli.group_by.is_some() {
+            log::info!("Grouping by: {grp:?}");
+            log::info!("Group found: {grps:?}");
+        }
         let Some(misasm_rec) = grps.choose(&mut rng) else {
             continue;
         };
@@ -139,18 +135,34 @@ fn generate_misassemblies(cli: cli::Cli) -> eyre::Result<()> {
             info!("Processing record: {:?}.", record_name);
             info!("With regions: {:?}.", record_regions);
 
-            let seq = std::str::from_utf8(record.sequence().as_ref())?;
+            let seq_segments = if matches!(command, Misassembly::Collapse { .. }) {
+                // Use rammap to map other sequence in group to misasm rec
+                let Some(other_rec) = grps.iter().find(|g| *g != misasm_rec) else {
+                    bail!("Grouping regex provided ({rgx}) does not provide another sequence to align against to collapse.")
+                };
+                let other_record = reader_fa.fetch(&other_rec.0, 0, other_rec.1 as u32)?;
+                info!("Aligning {other_rec:?} against {rec:?} with rammap.");
 
-            let seq_segments = create_all_sequences(
-                &command,
-                seq,
-                record_regions,
-                seed,
-                paf.as_ref().and_then(|paf| paf.get(record_name)),
-                randomize_length,
-            )?;
+                let outfile = outdir_alignments.join(format!(
+                    "{record_name}_{}_{}.paf",
+                    other_rec.0,
+                    seed.unwrap_or_default()
+                ));
 
-            write_new_fasta(record_name, seq, &seq_segments, &mut writer_fa)?;
+                let mappings = align_seq(&record, &other_record, &outfile)?;
+                todo!()
+            } else {
+                create_all_sequences(
+                    &command,
+                    &record,
+                    record_regions,
+                    seed,
+                    None,
+                    randomize_length,
+                )?
+            };
+
+            write_new_fasta(&record, &seq_segments, &mut writer_fa)?;
 
             if let Some(writer_bed) = writer_bed.as_mut() {
                 write_misassembly_bed(record_name, &seq_segments, writer_bed)?;
@@ -161,7 +173,7 @@ fn generate_misassemblies(cli: cli::Cli) -> eyre::Result<()> {
 }
 
 fn main() -> eyre::Result<()> {
-    SimpleLogger::new().with_level(LevelFilter::Debug).init()?;
+    SimpleLogger::new().with_level(LevelFilter::Info).init()?;
     let cli = Cli::parse();
     info!("Running the following command:\n{:#?}", cli.command);
 

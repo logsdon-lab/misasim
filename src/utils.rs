@@ -84,7 +84,7 @@ where
         // Ensure no overlaps.
         // Keep iterating until a valid position found.
         if positions.find(region_start, region_stop).count() != 0 {
-            log::warn!("Cannot find valid position for ({region_start},{region_stop}) on iteration {num_iterations}.");
+            log::debug!("Cannot find valid position for ({region_start},{region_stop}) on iteration {num_iterations}.");
             num_iterations += 1;
             continue;
         }

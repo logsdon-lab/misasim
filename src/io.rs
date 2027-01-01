@@ -14,6 +14,7 @@ use std::{
     fs::File,
     io::{stdout, BufRead, BufReader, BufWriter, Write},
     path::{Path, PathBuf},
+    str::FromStr,
 };
 
 use crate::{
@@ -134,7 +135,7 @@ impl Fasta {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 #[allow(clippy::upper_case_acronyms)]
 pub struct PAF {
     pub qname: String,
@@ -148,42 +149,35 @@ pub struct PAF {
     pub tend: usize,
     pub matches: usize,
     pub aln_len: usize,
-    pub mapq: u8,
+    pub mapq: i32,
     pub cigar: String,
 }
 
-pub fn read_paf(
-    infile: &Path,
-    min_mapq: u8,
-    min_aln_len: usize,
-) -> eyre::Result<HashMap<String, Vec<PAF>>> {
-    let mut records: HashMap<String, Vec<PAF>> = HashMap::new();
+pub fn read_paf(infile: &Path) -> eyre::Result<Vec<PAF>> {
+    let mut records: Vec<PAF> = vec![];
     let reader = BufReader::new(File::open(infile)?);
     for line in reader.lines() {
-        let line = line?;
+        let paf = PAF::from_str(&line?)?;
+        records.push(paf);
+    }
+
+    Ok(records)
+}
+
+impl FromStr for PAF {
+    type Err = eyre::Report;
+
+    fn from_str(line: &str) -> Result<Self, Self::Err> {
         let elems = line.split('\t').collect_vec();
-        let [qname, qlen, qst, qend, strand, tname, tlen, tst, tend, matches, aln_len, mapq] =
-            elems[0..12]
+        let [qname, qlen, qst, qend, strand, tname, tlen, tst, tend, matches, aln_len, mapq, cg] =
+            elems[0..13]
         else {
-            bail!("Invalid PAF record: {line}")
+            bail!("Invalid PAF-like record: {line}")
         };
-        // Skip records based on MAPQ
-        // Ensures proper index (23) for cigar as non-zero.
-        let mapq: u8 = mapq.parse()?;
-        if mapq < min_mapq {
-            continue;
-        }
-
-        let Some(cg) = elems.get(23) else {
-            continue;
-        };
-
+        let mapq: i32 = mapq.parse()?;
         let aln_len = aln_len.parse()?;
-        if aln_len < min_aln_len {
-            continue;
-        }
 
-        let paf = PAF {
+        Ok(PAF {
             qname: qname.to_string(),
             qlen: qlen.parse()?,
             qst: qst.parse()?,
@@ -197,15 +191,8 @@ pub fn read_paf(
             aln_len,
             mapq,
             cigar: cg.to_string(),
-        };
-        if let Some(trecs) = records.get_mut(tname) {
-            trecs.push(paf);
-        } else {
-            records.insert(tname.to_owned(), vec![paf]);
-        }
+        })
     }
-
-    Ok(records)
 }
 
 pub fn get_regions(
@@ -242,13 +229,15 @@ pub fn get_regions(
 }
 
 pub fn write_new_fasta(
-    ctg_name: &str,
-    ctg_seq: &str,
+    seq: &Record,
     seqs: &[SequenceSegment],
     fa_writer: &mut Writer<Box<dyn Write>>,
 ) -> eyre::Result<()> {
     let mut num_breaks = 0;
     let mut records: HashMap<String, String> = HashMap::new();
+
+    let ctg_name = str::from_utf8(seq.definition().name())?;
+    let ctg_seq = str::from_utf8(seq.sequence().as_ref())?;
 
     for seq in seqs {
         // Is a break, start new contig name.
@@ -312,7 +301,6 @@ mod test {
     use std::{
         fs::File,
         io::{BufRead, BufReader, BufWriter, Write},
-        path::Path,
     };
 
     use itertools::Itertools;
@@ -324,53 +312,46 @@ mod test {
 
     use crate::{
         cli::Misassembly,
-        io::{read_paf, write_misassembly_bed, write_new_fasta},
+        io::{write_misassembly_bed, write_new_fasta},
         misassembly::create_all_sequences,
         sequence::SequenceSegment,
     };
 
-    fn example_seq() -> (&'static str, &'static str, Vec<SequenceSegment>) {
-        (
-            "seq_1",
-            "ATTATTATTGCA",
-            create_all_sequences(
-                &Misassembly::Misjoin {
-                    number: 2,
-                    length: 4,
-                },
-                "ATTATTATTGCA",
-                &Lapper::new(vec![Interval {
-                    start: 1,
-                    stop: 5,
-                    val: (),
-                }]),
-                Some(12),
-                None,
-                true,
-            )
-            .unwrap(),
+    fn example_seq() -> (Record, Vec<SequenceSegment>) {
+        let rec = Record::new(
+            Definition::new("1", None),
+            Sequence::from(b"ATTATTATTGCA".to_vec()),
+        );
+        let itvs = create_all_sequences(
+            &Misassembly::Misjoin {
+                number: 2,
+                length: 4,
+            },
+            &rec,
+            &Lapper::new(vec![Interval {
+                start: 1,
+                stop: 5,
+                val: (),
+            }]),
+            Some(12),
+            None,
+            true,
         )
-    }
-
-    #[test]
-    fn test_read_paf() {
-        let infile = Path::new("test/data/HG002_chr10_cens.paf");
-        let res = read_paf(infile, 2.try_into().unwrap(), 10_000).unwrap();
-        assert_eq!(res.len(), 1);
-        assert_eq!(res.values().map(|rec| rec.len()).sum::<usize>(), 77);
+        .unwrap();
+        (rec, itvs)
     }
 
     #[test]
     fn test_write_fa() {
         // Create misjoin
-        let (ctg_name, ctg_seq, seqs) = example_seq();
+        let (rec, seqs) = example_seq();
 
         // Write to tempfile
         let fname = "test/test.fa";
         {
             let fh = Box::new(BufWriter::new(File::create(fname).unwrap())) as Box<dyn Write>;
             let mut writer = Writer::new(fh);
-            write_new_fasta(ctg_name, ctg_seq, &seqs, &mut writer).unwrap()
+            write_new_fasta(&rec, &seqs, &mut writer).unwrap()
         };
         // Check that sequence is correctly deleted.
         {
@@ -380,7 +361,7 @@ mod test {
             assert_eq!(
                 record,
                 Record::new(
-                    Definition::new(ctg_name, None),
+                    Definition::new(rec.definition().name(), None),
                     Sequence::from("ATATTGCA".as_bytes().to_vec())
                 )
             )
@@ -391,12 +372,12 @@ mod test {
 
     #[test]
     fn test_write_bed() {
-        let (ctg_name, _ctg_seq, seqs) = example_seq();
+        let (rec, seqs) = example_seq();
 
         let fname = "test/test.bed";
         {
             let mut writer = BufWriter::new(File::create(fname).unwrap());
-            write_misassembly_bed(ctg_name, &seqs, &mut writer).unwrap();
+            write_misassembly_bed(str::from_utf8(rec.name()).unwrap(), &seqs, &mut writer).unwrap();
         };
         {
             let fh = BufReader::new(File::open(fname).unwrap());

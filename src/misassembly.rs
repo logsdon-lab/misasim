@@ -2,6 +2,7 @@ use std::{fmt::Debug, fs::read_to_string};
 
 use eyre::bail;
 use json::JsonValue;
+use noodles::fasta::Record;
 use rust_lapper::{Interval, Lapper};
 
 use crate::{
@@ -20,7 +21,7 @@ impl Misassembly {
     /// Generate split sequences from `seq` within given regions.
     fn generate_split_sequences<T>(
         &self,
-        seq: &str,
+        fa: &Record,
         regions: &Lapper<usize, T>,
         seed: Option<u64>,
         paf: Option<&Vec<PAF>>,
@@ -29,6 +30,7 @@ impl Misassembly {
     where
         T: Eq + Clone + Send + Sync + Debug,
     {
+        let seq = str::from_utf8(fa.sequence().as_ref())?;
         Ok(match self {
             Misassembly::Misjoin { number, length } => create_deletion(
                 seq,
@@ -70,25 +72,25 @@ impl Misassembly {
                 let Some(paf) = paf else {
                     bail!("PAF required for collapses.")
                 };
-                let tregions = Lapper::new(
+                let range_regions = Lapper::new(
                     paf.iter()
                         .map(|rec| Interval {
                             start: rec.tst,
                             stop: rec.tend,
-                            val: (),
+                            val: rec,
                         })
                         .collect(),
                 );
                 // We cannot use regions as we don't have any mapping information
                 let regions = generate_random_seq_ranges(
                     seq.len(),
-                    &tregions,
+                    &range_regions,
                     *length,
                     *number,
                     seed,
                     randomize_length,
                 )?;
-                create_collapse(seq, regions)
+                create_collapse(fa, regions, range_regions)?
             }
             Misassembly::FalseDuplication {
                 number,
@@ -123,7 +125,7 @@ impl Misassembly {
 
 pub fn create_all_sequences(
     command: &Misassembly,
-    seq: &str,
+    seq: &Record,
     record_regions: &Lapper<usize, ()>,
     seed: Option<u64>,
     paf: Option<&Vec<PAF>>,
@@ -178,7 +180,10 @@ pub fn create_all_sequences(
         all_sequences.append(&mut seqs);
     }
 
-    let good_sequence_itvs = subtract_misassembled_sequences(seq, all_sequences.iter());
+    let good_sequence_itvs = subtract_misassembled_sequences(
+        str::from_utf8(seq.sequence().as_ref())?,
+        all_sequences.iter(),
+    );
     all_sequences.extend(good_sequence_itvs);
 
     all_sequences.sort_by_key(|a| a.itv.start);
@@ -193,12 +198,23 @@ mod test {
         misassembly::create_all_sequences,
         sequence::{SequenceSegment, SequenceType},
     };
+    use noodles::fasta::{
+        record::{Definition, Sequence},
+        Record,
+    };
     use rust_lapper::{Interval, Lapper};
     use std::{path::PathBuf, str::FromStr};
 
+    fn record() -> Record {
+        Record::new(
+            Definition::new("1", None),
+            Sequence::from(b"ATTATTATTGCA".to_vec()),
+        )
+    }
+
     #[test]
     fn test_all_false_duplication() {
-        let seq = "ATTATTATTGCA";
+        let seq = &record();
         let res = create_all_sequences(
             &Misassembly::FalseDuplication {
                 number: 1,
@@ -250,13 +266,13 @@ mod test {
 
     #[test]
     fn test_all_breaks() {
-        let seq = "ATTATTATTGCA";
+        let seq = &record();
         let res = create_all_sequences(
             &Misassembly::Break { number: 2 },
             seq,
             &Lapper::new(vec![Interval {
                 start: 1,
-                stop: seq.len(),
+                stop: seq.sequence().len(),
                 val: (),
             }]),
             Some(12),
@@ -314,7 +330,7 @@ mod test {
 
     #[test]
     fn test_all_misjoin() {
-        let seq = "ATTATTATTGCA";
+        let seq = &record();
         let res = create_all_sequences(
             &Misassembly::Misjoin {
                 number: 2,
@@ -373,7 +389,7 @@ mod test {
 
     #[test]
     fn test_all_multiple_types() {
-        let seq = "ATTATTATTGCA";
+        let seq = &record();
         let file = "test/data/multiple.json";
         let res = create_all_sequences(
             &Misassembly::Multiple {
@@ -382,7 +398,7 @@ mod test {
             seq,
             &Lapper::new(vec![Interval {
                 start: 1,
-                stop: seq.len(),
+                stop: seq.sequence().len(),
                 val: (),
             }]),
             Some(12),

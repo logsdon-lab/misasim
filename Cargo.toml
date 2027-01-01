@@ -14,6 +14,7 @@ rand = "0.8.5"
 regex = "1.11.1"
 rust-lapper = "1.2.0"
 simple_logger = { version = "5.0.0", features = ["stderr"] }
+rammap-core = { version = "1.3.0", default-features = false, features = ["parallel"] }
 
 [[bin]]
 name = "misasim"
