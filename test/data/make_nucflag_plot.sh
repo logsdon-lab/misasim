@@ -1,15 +1,22 @@
 #!/bin/bash
+# Generate nucflag plot for simulated misassemblies
 
-set -euo pipefail
+set -euxo pipefail
 
+# fa.gz
 ref="${1}";
+# fa and errs
 sim_ref="${2}"
-seed="${3}"
+sim_ref_calls="${3}"
+seed="${4:-87871234}"
+
+# Redo alignment if not same sim_ref
+sim_ref_bname=$(basename "${sim_ref}" .fa)
 
 reads="reads.fq.gz"
-bam="asm.bam"
+bam="${sim_ref_bname}.bam"
 calls="calls.bed"
-err="truth.bed"
+
 if [[ ! -f "${reads}" ]]; then
     badread simulate -r "${ref}" -q 30x -t8 -s "${seed}" | bgzip > "${reads}"
 fi
@@ -22,4 +29,4 @@ if [[ ! -f "${bam}" ]]; then
 fi
 
 nucflag call -x ont_r10 -f "${sim_ref}" -d plots -i "${bam}" -o "${calls}" \
-    --overlap_calls --tracks "${err}" --add_builtin_tracks mapq
+    --overlap_calls --tracks "${sim_ref_calls}"

@@ -123,7 +123,12 @@ Options:
 ```
 
 > [!NOTE]
-> The `--group-by` argument must group at least two sequences. These are aligned against one another and homologous regions are collapsed in one of the sequences. In our test case, `chr10_MATERNAL:37636679-44078637` and `chr10_PATERNAL:37652706-43850065` are grouped since the prefix (`chr10`) is shared.
+> The `--group-by` argument must group at least two sequences. These are aligned against one another and homologous regions are collapsed in the query sequence. In our test case, `chr10_MATERNAL:37636679-44078637` and `chr10_PATERNAL:37652706-43850065` are grouped since the prefix (`chr10`) is shared.
+
+![](docs/imgs/chr10_MATERNAL:37636679-44078637_0-6441959.png)
+
+> See `docs/scripts/collapse.sh`
+
 
 #### Generate a false-duplication at a random position with a length of 5000 bp.
 ```bash
