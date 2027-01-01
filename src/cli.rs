@@ -9,6 +9,8 @@ use crate::sequence::SequenceType;
 const DEFAULT_NUMBER: usize = 1;
 const DEFAULT_LENGTH: usize = 5000;
 const DEFAULT_FALSE_DUPE_MAX: usize = 2;
+pub const DEFAULT_COLLAPSE_PAF_MIN_MAPQ: i32 = 60;
+pub const DEFAULT_COLLAPSE_PAF_MIN_ALN_LEN: usize = 10_000;
 
 #[derive(Parser)]
 pub struct Cli {
@@ -54,6 +56,16 @@ pub enum Misassembly {
         number: usize,
 
         /// Max length of misjoin.
+        #[arg(short, long, default_value_t = DEFAULT_LENGTH)]
+        length: usize,
+    },
+
+    /// Simulate a collapse in a haplotype resolved assembly
+    Collapse {
+        /// Number of collapse to simulate.
+        #[arg(short, long, default_value_t = DEFAULT_NUMBER)]
+        number: usize,
+        /// Max length of sequence to collapse.
         #[arg(short, long, default_value_t = DEFAULT_LENGTH)]
         length: usize,
     },
@@ -144,7 +156,7 @@ impl TryFrom<JsonValue> for Misassembly {
         let values: HashMap<&str, &JsonValue> = value.entries().collect();
 
         let Some(mtype) = values.get("mtype").and_then(|v| v.as_str()) else {
-            bail!("Misassembly type not provided for {values:?}")
+            bail!("Misassembly type not provided for {values:?}");
         };
 
         let number = values
@@ -169,8 +181,9 @@ impl TryFrom<JsonValue> for Misassembly {
             "gap" => Misassembly::Gap { number, length },
             "break" => Misassembly::Break { number },
             "inversion" => Misassembly::Inversion { number, length },
+            "collapse" => Misassembly::Collapse { number, length },
             _ => {
-                bail!("Invalid mtype {mtype}")
+                bail!("Invalid mtype {mtype}");
             }
         })
     }

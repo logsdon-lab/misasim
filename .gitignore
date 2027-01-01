@@ -1,1 +1,11 @@
 /target
+# pixi environments
+.pixi/*
+!.pixi/config.toml
+.misasim
+
+/*.fa*
+/*.gz
+/*.bam*
+/*.bed
+/plots

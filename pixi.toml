@@ -1,0 +1,14 @@
+[workspace]
+authors = ["Keith Oshima <koshima789@gmail.com>"]
+channels = ["conda-forge", "bioconda"]
+name = "misasim"
+platforms = ["linux-64"]
+version = "0.1.0"
+
+[tasks]
+
+[dependencies]
+samtools = ">=1.25,<2"
+minimap2 = ">=2.31,<3"
+badread = ">=0.6.0,<0.7"
+nucflag = ">=1.0.2,<2"

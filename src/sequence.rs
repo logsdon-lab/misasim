@@ -5,6 +5,7 @@ pub enum SequenceType {
     Good,
     Misjoin,
     FalseDuplication,
+    Collapse,
     Gap,
     Break,
     Inversion,
@@ -16,6 +17,7 @@ impl SequenceType {
             SequenceType::Good => "0,0,0",
             SequenceType::Misjoin
             | SequenceType::FalseDuplication
+            | SequenceType::Collapse
             | SequenceType::Gap
             | SequenceType::Break
             | SequenceType::Inversion => "255,0,0",
@@ -30,6 +32,7 @@ impl std::fmt::Display for SequenceType {
             SequenceType::Misjoin => "misjoin",
             SequenceType::FalseDuplication => "false_dupe",
             SequenceType::Gap => "gap",
+            SequenceType::Collapse => "collapse",
             SequenceType::Break => "break",
             SequenceType::Inversion => "inversion",
         };

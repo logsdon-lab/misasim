@@ -1,24 +1,25 @@
-use eyre::Context;
+use eyre::{Context, ContextCompat, bail};
 use itertools::Itertools;
 use noodles::{
     bgzf::{self, IndexedReader},
     fasta::{
-        self,
-        record::{definition::Definition, Sequence},
-        Record, Writer,
+        self, Record, Writer,
+        record::{Sequence, definition::Definition},
     },
 };
 use rust_lapper::{Interval, Lapper};
 use std::{
     collections::HashMap,
     fs::File,
-    io::{stdout, BufRead, BufReader, BufWriter, Write},
+    io::{BufRead, BufReader, BufWriter, Write, stdout},
     path::{Path, PathBuf},
+    str::FromStr,
 };
 
 use crate::{
+    cli::Misassembly,
     sequence::{SequenceSegment, SequenceType},
-    utils::calculate_new_coords,
+    utils::{calculate_new_coords, subtract_intervals},
 };
 
 type Outfiles = (Box<dyn Write>, Option<BufWriter<File>>);
@@ -56,7 +57,7 @@ impl Fasta {
         Ok(Self { reader: fh, index })
     }
 
-    pub fn lengths(&self) -> Vec<(String, u64)> {
+    pub fn lengths(&self) -> HashMap<String, u64> {
         self.index
             .iter()
             .map(|rec| {
@@ -108,8 +109,20 @@ impl Fasta {
         let stop_pos = noodles::core::Position::new(stop.clamp(1, u32::MAX) as usize).unwrap();
         let region = noodles::core::Region::new(ctg_name, start_pos..=stop_pos);
         match &mut self.reader {
-            FastaReader::Bgzip(reader) => Ok(reader.query(&self.index, &region)?),
-            FastaReader::Standard(reader) => Ok(reader.query(&self.index, &region)?),
+            FastaReader::Bgzip(reader) => Ok({
+                let rec = reader.query(&self.index, &region)?;
+                let (name, _) = str::from_utf8(rec.name())?
+                    .rsplit_once(":")
+                    .context("noodles adds :")?;
+                Record::new(Definition::new(name, None), rec.sequence().to_owned())
+            }),
+            FastaReader::Standard(reader) => Ok({
+                let rec = reader.query(&self.index, &region)?;
+                let (name, _) = str::from_utf8(rec.name())?
+                    .rsplit_once(":")
+                    .context("noodles adds :")?;
+                Record::new(Definition::new(name, None), rec.sequence().to_owned())
+            }),
         }
     }
 
@@ -131,6 +144,79 @@ impl Fasta {
                     .map(fasta::io::Reader::new)?,
             ))
         }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[allow(clippy::upper_case_acronyms)]
+pub struct PAF {
+    pub qname: String,
+    pub qlen: usize,
+    pub qst: usize,
+    pub qend: usize,
+    pub strand: String,
+    pub tname: String,
+    pub tlen: usize,
+    pub tst: usize,
+    pub tend: usize,
+    pub matches: usize,
+    pub aln_len: usize,
+    pub mapq: i32,
+    pub cigar: String,
+}
+
+pub fn read_paf(infile: &Path) -> eyre::Result<Vec<PAF>> {
+    let mut records: Vec<PAF> = vec![];
+    let reader = BufReader::new(File::open(infile)?);
+    for line in reader.lines() {
+        let paf = PAF::from_str(&line?)?;
+        records.push(paf);
+    }
+
+    Ok(records)
+}
+
+impl FromStr for PAF {
+    type Err = eyre::Report;
+
+    fn from_str(line: &str) -> Result<Self, Self::Err> {
+        let elems = line.split('\t').collect_vec();
+        let [
+            qname,
+            qlen,
+            qst,
+            qend,
+            strand,
+            tname,
+            tlen,
+            tst,
+            tend,
+            matches,
+            aln_len,
+            mapq,
+            cg,
+        ] = elems[0..13]
+        else {
+            bail!("Invalid PAF-like record: {line}");
+        };
+        let mapq: i32 = mapq.parse()?;
+        let aln_len = aln_len.parse()?;
+
+        Ok(PAF {
+            qname: qname.to_string(),
+            qlen: qlen.parse()?,
+            qst: qst.parse()?,
+            qend: qend.parse()?,
+            strand: strand.to_string(),
+            tname: tname.to_string(),
+            tlen: tlen.parse()?,
+            tst: tst.parse()?,
+            tend: tend.parse()?,
+            matches: matches.parse()?,
+            aln_len,
+            mapq,
+            cigar: cg.to_string(),
+        })
     }
 }
 
@@ -167,14 +253,105 @@ pub fn get_regions(
     })
 }
 
-pub fn write_new_fasta(
-    ctg_name: &str,
-    ctg_seq: &str,
+/// For writing fastas that induce errors on other contigs (ex. collapse, false dup, etc.)
+pub fn write_misassembled_fasta_multiple<'a>(
+    command: &Misassembly,
+    fa_reader: &mut Fasta,
+    fa_lengths: &HashMap<String, u64>,
+    misasm_seq: (&Record, Vec<SequenceSegment>),
+    other_seqs: impl Iterator<Item = &'a (&'a String, &'a u64)>,
+    fa_writer: &mut Writer<Box<dyn Write>>,
+) -> eyre::Result<()> {
+    let (misasm_rec, misasm_seq_segments) = misasm_seq;
+    match command {
+        Misassembly::Collapse { .. } => {
+            // Get all affected query intervals
+            let qitvs = misasm_seq_segments
+                .iter()
+                .flat_map(|sg| {
+                    let Some(qitv) = &sg.itv.val else {
+                        return None;
+                    };
+                    let Some((qname, Some((qst, qend)))) = qitv
+                        .rsplit_once(':')
+                        .map(|(chrom, coords)| (chrom, coords.split_once('-')))
+                    else {
+                        return None;
+                    };
+                    let qst = qst.parse::<usize>().unwrap();
+                    let qend = qend.parse::<usize>().unwrap();
+                    Some(Interval {
+                        start: qst,
+                        stop: qend,
+                        val: qname,
+                    })
+                })
+                .fold(HashMap::new(), |mut acc, itv| {
+                    acc.entry(itv.val)
+                        .and_modify(|itvs: &mut Vec<Interval<usize, &str>>| itvs.push(itv.clone()))
+                        .or_insert_with(|| vec![itv]);
+                    acc
+                });
+
+            // Add all other intervals
+            for (ctg_name, ctg_len) in other_seqs.filter(|seq| !qitvs.contains_key(seq.0.as_str()))
+            {
+                let record = fa_reader.fetch(ctg_name, 0, **ctg_len as u32)?;
+                fa_writer.write_record(&record)?;
+            }
+
+            // subtract to get all other intervals except affected
+            for (qname, itvs) in qitvs {
+                let ctg_len = fa_lengths[qname];
+                let unaffected_qitvs = subtract_intervals(
+                    Interval {
+                        start: 0,
+                        stop: ctg_len as usize,
+                        val: "",
+                    },
+                    itvs.into_iter(),
+                );
+                for (i, unaffected_qitv) in unaffected_qitvs.iter().enumerate() {
+                    let new_ctg_name = format!("{qname}_{i}");
+                    let qry_ctg_slice = fa_reader.fetch(
+                        qname,
+                        unaffected_qitv.start as u32,
+                        unaffected_qitv.stop as u32,
+                    )?;
+                    let new_ctg_rec = Record::new(
+                        Definition::new(new_ctg_name, None),
+                        qry_ctg_slice.sequence().clone(),
+                    );
+                    fa_writer.write_record(&new_ctg_rec)?;
+                }
+            }
+
+            // Add collapsed sequence
+            write_misassembled_fasta(misasm_rec, &misasm_seq_segments, fa_writer)?;
+        }
+        _ => {
+            // Write miassembled seq
+            write_misassembled_fasta(misasm_rec, &misasm_seq_segments, fa_writer)?;
+            // Then, write everything else
+            for (ctg_name, ctg_len) in other_seqs {
+                let record = fa_reader.fetch(ctg_name, 0, **ctg_len as u32)?;
+                fa_writer.write_record(&record)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+pub fn write_misassembled_fasta(
+    seq: &Record,
     seqs: &[SequenceSegment],
     fa_writer: &mut Writer<Box<dyn Write>>,
 ) -> eyre::Result<()> {
     let mut num_breaks = 0;
     let mut records: HashMap<String, String> = HashMap::new();
+
+    let ctg_name = str::from_utf8(seq.definition().name())?;
+    let ctg_seq = str::from_utf8(seq.sequence().as_ref())?;
 
     for seq in seqs {
         // Is a break, start new contig name.
@@ -186,7 +363,7 @@ pub fn write_new_fasta(
         } else {
             format!("{ctg_name}_{num_breaks}")
         };
-        let seq_slice = if let SequenceType::Good = seq.typ {
+        let seq_slice = if matches!(seq.typ, SequenceType::Good | SequenceType::Collapse) {
             &ctg_seq[seq.itv.start..seq.itv.stop]
         } else if let Some(misassembled_sequence) = &seq.itv.val {
             misassembled_sequence.as_str()
@@ -242,51 +419,53 @@ mod test {
 
     use itertools::Itertools;
     use noodles::fasta::{
-        record::{Definition, Sequence},
         Reader, Record, Writer,
+        record::{Definition, Sequence},
     };
     use rust_lapper::{Interval, Lapper};
 
     use crate::{
         cli::Misassembly,
-        io::{write_misassembly_bed, write_new_fasta},
+        io::{write_misassembled_fasta, write_misassembly_bed},
         misassembly::create_all_sequences,
         sequence::SequenceSegment,
     };
 
-    fn example_seq() -> (&'static str, &'static str, Vec<SequenceSegment>) {
-        (
-            "seq_1",
-            "ATTATTATTGCA",
-            create_all_sequences(
-                &Misassembly::Misjoin {
-                    number: 2,
-                    length: 4,
-                },
-                "ATTATTATTGCA",
-                &Lapper::new(vec![Interval {
-                    start: 1,
-                    stop: 5,
-                    val: (),
-                }]),
-                Some(12),
-                true,
-            )
-            .unwrap(),
+    fn example_seq() -> (Record, Vec<SequenceSegment>) {
+        let rec = Record::new(
+            Definition::new("1", None),
+            Sequence::from(b"ATTATTATTGCA".to_vec()),
+        );
+        let itvs = create_all_sequences(
+            &Misassembly::Misjoin {
+                number: 2,
+                length: 4,
+            },
+            &rec,
+            &Lapper::new(vec![Interval {
+                start: 1,
+                stop: 5,
+                val: (),
+            }]),
+            Some(12),
+            None,
+            true,
         )
+        .unwrap();
+        (rec, itvs)
     }
 
     #[test]
     fn test_write_fa() {
         // Create misjoin
-        let (ctg_name, ctg_seq, seqs) = example_seq();
+        let (rec, seqs) = example_seq();
 
         // Write to tempfile
         let fname = "test/test.fa";
         {
             let fh = Box::new(BufWriter::new(File::create(fname).unwrap())) as Box<dyn Write>;
             let mut writer = Writer::new(fh);
-            write_new_fasta(ctg_name, ctg_seq, &seqs, &mut writer).unwrap()
+            write_misassembled_fasta(&rec, &seqs, &mut writer).unwrap()
         };
         // Check that sequence is correctly deleted.
         {
@@ -296,7 +475,7 @@ mod test {
             assert_eq!(
                 record,
                 Record::new(
-                    Definition::new(ctg_name, None),
+                    Definition::new(rec.definition().name(), None),
                     Sequence::from("ATATTGCA".as_bytes().to_vec())
                 )
             )
@@ -307,12 +486,12 @@ mod test {
 
     #[test]
     fn test_write_bed() {
-        let (ctg_name, _ctg_seq, seqs) = example_seq();
+        let (rec, seqs) = example_seq();
 
         let fname = "test/test.bed";
         {
             let mut writer = BufWriter::new(File::create(fname).unwrap());
-            write_misassembly_bed(ctg_name, &seqs, &mut writer).unwrap();
+            write_misassembly_bed(str::from_utf8(rec.name()).unwrap(), &seqs, &mut writer).unwrap();
         };
         {
             let fh = BufReader::new(File::open(fname).unwrap());

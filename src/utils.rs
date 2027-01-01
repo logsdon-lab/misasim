@@ -1,6 +1,6 @@
 use eyre::bail;
 use itertools::Itertools;
-use rand::{rngs::StdRng, seq::IteratorRandom, SeedableRng};
+use rand::{SeedableRng, rngs::StdRng, seq::IteratorRandom};
 use rust_lapper::{Interval, Lapper};
 use std::{fmt::Debug, ops::Range};
 
@@ -33,14 +33,23 @@ where
     let mut remaining_segments = number;
     let mut positions: Lapper<usize, Range<usize>> = Lapper::new(vec![]);
 
-    const STOP_ITERATION_CHECK: usize = 1000;
+    const STOP_ITERATION_CHECK: usize = 500_000;
     let mut num_iterations = 0;
     // Keep going until required number of segments generated
     while remaining_segments > 0 {
         // Exit if reach stop iteration.
         if num_iterations > STOP_ITERATION_CHECK {
-            log::warn!("Reached {num_iterations} iterations. Desired length or number of regions is too large for provided regions.");
-            return Ok(Box::new(std::iter::empty()));
+            log::warn!(
+                "Reached {num_iterations} iterations. Desired length or number of regions is too large for provided regions. Generate {} intervals.",
+                positions.len()
+            );
+            return Ok(Box::new(positions.into_iter().map(
+                |itv: Interval<usize, Range<usize>>| Interval {
+                    start: itv.val.start,
+                    stop: itv.val.end,
+                    val: itv.start..itv.stop,
+                },
+            )));
         }
 
         // Choose a starting position within the provided region set. ex. bed file.
@@ -62,7 +71,7 @@ where
         // Choose a random ending position.
         let (region_start, region_stop) = if randomize_length {
             let Some(region_start) = (start..stop).choose(&mut rng) else {
-                bail!("Invalid pos: {pos:?}")
+                bail!("Invalid pos: {pos:?}");
             };
             let region_stop = (region_start + 1..region_start + length + 1)
                 .choose(&mut rng)
@@ -76,7 +85,7 @@ where
                 .checked_sub(length)
                 .and_then(|stop| (start..stop).choose(&mut rng))
             else {
-                bail!("Invalid pos: {pos:?}")
+                continue;
             };
             (region_start, region_start + length)
         };
@@ -84,7 +93,9 @@ where
         // Ensure no overlaps.
         // Keep iterating until a valid position found.
         if positions.find(region_start, region_stop).count() != 0 {
-            log::warn!("Cannot find valid position for ({region_start},{region_stop}) on iteration {num_iterations}.");
+            log::debug!(
+                "Cannot find valid position for ({region_start},{region_stop}) on iteration {num_iterations}."
+            );
             num_iterations += 1;
             continue;
         }
@@ -229,6 +240,7 @@ pub fn calculate_new_coords(seqs: &[SequenceSegment]) -> Vec<Interval<usize, ()>
             SequenceType::Good
             | SequenceType::Gap
             | SequenceType::Break
+            | SequenceType::Collapse
             | SequenceType::Inversion => {
                 adj_coords.push(Interval {
                     start: new_start,
