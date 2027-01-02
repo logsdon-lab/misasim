@@ -157,6 +157,8 @@ Options:
 
 ![](docs/imgs/chr10_MATERNAL:37636679-44078637_0-6441959_false_dup.png)
 
+> See `docs/scripts/false_dup.sh`
+
 #### Generate a gap at a random position within the regions specified with a length of 5000 bp.
 ```bash
 ./target/release/misasim misjoin \
