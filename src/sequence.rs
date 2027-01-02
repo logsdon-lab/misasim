@@ -5,6 +5,7 @@ pub enum SequenceType {
     Good,
     Misjoin,
     FalseDuplication,
+    FalseDuplicationContig,
     Collapse,
     Gap,
     Break,
@@ -17,6 +18,7 @@ impl SequenceType {
             SequenceType::Good => "0,0,0",
             SequenceType::Misjoin
             | SequenceType::FalseDuplication
+            | SequenceType::FalseDuplicationContig
             | SequenceType::Collapse
             | SequenceType::Gap
             | SequenceType::Break
@@ -30,7 +32,8 @@ impl std::fmt::Display for SequenceType {
         let seq_type = match self {
             SequenceType::Good => "good",
             SequenceType::Misjoin => "misjoin",
-            SequenceType::FalseDuplication => "false_dupe",
+            SequenceType::FalseDuplication => "false_dup",
+            SequenceType::FalseDuplicationContig => "false_dup_ctg",
             SequenceType::Gap => "gap",
             SequenceType::Collapse => "collapse",
             SequenceType::Break => "break",

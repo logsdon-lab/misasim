@@ -14,7 +14,7 @@ use simple_logger::SimpleLogger;
 mod breaks;
 mod cli;
 mod collapse;
-mod false_dupe;
+mod false_dup;
 mod inversion;
 mod io;
 mod misassembly;

@@ -125,7 +125,7 @@ Options:
 > [!NOTE]
 > The `--group-by` argument must group at least two sequences. These are aligned against one another and homologous regions are collapsed in the query sequence. In our test case, `chr10_MATERNAL:37636679-44078637` and `chr10_PATERNAL:37652706-43850065` are grouped since the prefix (`chr10`) is shared.
 
-![](docs/imgs/chr10_MATERNAL:37636679-44078637_0-6441959.png)
+![](docs/imgs/chr10_MATERNAL:37636679-44078637_0-6441959_collapse.png)
 
 > See `docs/scripts/collapse.sh`
 
@@ -144,6 +144,20 @@ Options:
 -l 5000 \
 --max-duplications 4
 ```
+
+#### Generate a false-duplication at two random positions with a length of 500,000 bp as separate contigs.
+```bash
+./target/release/misasim false-duplication \
+-i test/data/HG002_chr10_cens.fa.gz \
+-l 500000 \
+-n 2 \
+--max-duplications 1 \
+--as-contig
+```
+
+![](docs/imgs/chr10_MATERNAL:37636679-44078637_0-6441959_false_dup.png)
+
+> See `docs/scripts/false_dup.sh`
 
 #### Generate a gap at a random position within the regions specified with a length of 5000 bp.
 ```bash

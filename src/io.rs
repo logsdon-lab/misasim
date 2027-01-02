@@ -347,33 +347,46 @@ pub fn write_misassembled_fasta(
     seqs: &[SequenceSegment],
     fa_writer: &mut Writer<Box<dyn Write>>,
 ) -> eyre::Result<()> {
-    let mut num_breaks = 0;
+    let mut ctg_num = 0;
     let mut records: HashMap<String, String> = HashMap::new();
 
     let ctg_name = str::from_utf8(seq.definition().name())?;
     let ctg_seq = str::from_utf8(seq.sequence().as_ref())?;
 
     for seq in seqs {
-        // Is a break, start new contig name.
-        let ctg_name = if let SequenceType::Break = seq.typ {
-            num_breaks += 1;
-            continue;
-        } else if num_breaks == 0 {
-            ctg_name.to_owned()
-        } else {
-            format!("{ctg_name}_{num_breaks}")
-        };
-        let seq_slice = if matches!(seq.typ, SequenceType::Good | SequenceType::Collapse) {
+        let new_seq_slice = if matches!(
+            seq.typ,
+            SequenceType::Good | SequenceType::Collapse | SequenceType::FalseDuplicationContig
+        ) {
             &ctg_seq[seq.itv.start..seq.itv.stop]
         } else if let Some(misassembled_sequence) = &seq.itv.val {
             misassembled_sequence.as_str()
         } else {
             continue;
         };
+
+        // Is a break, start new contig name.
+        let ctg_name = if let SequenceType::Break = seq.typ {
+            ctg_num += 1;
+            continue;
+        } else if let SequenceType::FalseDuplicationContig = seq.typ
+            && let Some(dup_seq) = &seq.itv.val
+        {
+            // Add duplicated contig to assembly with new name with format
+            let dup_ctg_name = format!("{ctg_name}_{}-{}_dup", seq.itv.start, seq.itv.stop);
+            records.insert(dup_ctg_name, dup_seq.to_owned());
+            // And add original contig
+            ctg_name.to_owned()
+        } else if ctg_num == 0 {
+            ctg_name.to_owned()
+        } else {
+            format!("{ctg_name}_{ctg_num}")
+        };
+
         records
             .entry(ctg_name)
-            .and_modify(|seq| seq.push_str(seq_slice))
-            .or_insert_with(|| seq_slice.to_owned());
+            .and_modify(|seq| seq.push_str(new_seq_slice))
+            .or_insert_with(|| new_seq_slice.to_owned());
     }
     for (definition, sequence) in records.into_iter().sorted_by(|a, b| a.0.cmp(&b.0)) {
         fa_writer.write_record(&Record::new(
