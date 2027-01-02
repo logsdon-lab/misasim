@@ -5,11 +5,12 @@ use rust_lapper::Interval;
 
 use crate::sequence::{SequenceSegment, SequenceType};
 
-pub fn create_false_dupe(
+pub fn create_false_dup(
     seq: &str,
     regions: impl Iterator<Item = Interval<usize, Range<usize>>>,
     seed: Option<u64>,
     max_duplications: usize,
+    as_contig: bool,
 ) -> Vec<SequenceSegment> {
     let mut rng = seed.map_or(StdRng::from_entropy(), StdRng::seed_from_u64);
     regions
@@ -20,12 +21,17 @@ pub fn create_false_dupe(
                       stop: _,
                       val: range,
                   }| {
-                let num_dupes = (2..(max_duplications + 1).clamp(3, usize::MAX))
+                // Allow minimum of 1 if as_contig
+                let num_dupes = (1..(max_duplications + 1).clamp(2, usize::MAX))
                     .choose(&mut rng)
                     .expect("Require at minimum 2 for max duplications.");
                 let dup_seq = &seq[range.clone()];
                 SequenceSegment {
-                    typ: SequenceType::FalseDuplication,
+                    typ: if !as_contig {
+                        SequenceType::FalseDuplication
+                    } else {
+                        SequenceType::FalseDuplicationContig
+                    },
                     itv: Interval {
                         start: range.start,
                         stop: range.end,
@@ -52,7 +58,7 @@ mod test {
             val: 22..28,
         }];
 
-        let res = create_false_dupe(seq, regions.into_iter(), Some(10), 2);
+        let res = create_false_dup(seq, regions.into_iter(), Some(10), 2, false);
         assert_eq!(
             res,
             vec![SequenceSegment {

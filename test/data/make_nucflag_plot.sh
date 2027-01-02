@@ -15,7 +15,8 @@ sim_ref_bname=$(basename "${sim_ref}" .fa)
 
 reads="reads.fq.gz"
 bam="${sim_ref_bname}.bam"
-calls="calls.bed"
+plots="${sim_ref_bname}_plots"
+calls="${sim_ref_bname}_calls.bed"
 
 if [[ ! -f "${reads}" ]]; then
     badread simulate -r "${ref}" -q 30x -t8 -s "${seed}" | bgzip > "${reads}"
@@ -28,5 +29,5 @@ if [[ ! -f "${bam}" ]]; then
     samtools index "${bam}"
 fi
 
-nucflag call -x ont_r10 -f "${sim_ref}" -d plots -i "${bam}" -o "${calls}" \
+nucflag call -x ont_r10 -f "${sim_ref}" -d "${plots}" -i "${bam}" -o "${calls}" \
     --overlap_calls --tracks "${sim_ref_calls}"

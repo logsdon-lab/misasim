@@ -83,6 +83,10 @@ pub enum Misassembly {
         /// Maximum number of duplications for any single segment.
         #[arg(short, long, default_value_t = DEFAULT_FALSE_DUPE_MAX)]
         max_duplications: usize,
+
+        /// Generate false dup as a contig rather than locally.
+        #[arg(long, default_value_t = false)]
+        as_contig: bool,
     },
 
     /// Simulate a gap in a sequence.
@@ -177,6 +181,10 @@ impl TryFrom<JsonValue> for Misassembly {
                     .get("max_duplications")
                     .and_then(|v| v.as_usize())
                     .unwrap_or(DEFAULT_FALSE_DUPE_MAX),
+                as_contig: values
+                    .get("as_contig")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or_default(),
             },
             "gap" => Misassembly::Gap { number, length },
             "break" => Misassembly::Break { number },

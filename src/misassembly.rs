@@ -9,7 +9,7 @@ use crate::{
     breaks::create_breaks,
     cli::Misassembly,
     collapse::create_collapse,
-    false_dupe::create_false_dupe,
+    false_dup::create_false_dup,
     inversion::create_inversion,
     io::PAF,
     misjoin::create_deletion,
@@ -100,7 +100,8 @@ impl Misassembly {
                 number,
                 length,
                 max_duplications,
-            } => create_false_dupe(
+                as_contig,
+            } => create_false_dup(
                 seq,
                 generate_random_seq_ranges(
                     seq.len(),
@@ -112,6 +113,7 @@ impl Misassembly {
                 )?,
                 seed,
                 *max_duplications,
+                *as_contig,
             ),
             Misassembly::Break { number } => create_breaks(generate_random_seq_ranges(
                 seq.len(),
@@ -223,6 +225,7 @@ mod test {
                 number: 1,
                 length: 2,
                 max_duplications: 2,
+                as_contig: false,
             },
             seq,
             &Lapper::new(vec![Interval {
